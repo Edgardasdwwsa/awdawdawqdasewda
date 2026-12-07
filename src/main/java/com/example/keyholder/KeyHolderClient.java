@@ -55,6 +55,8 @@ public class KeyHolderClient implements ClientModInitializer {
     private static Robot robot;
     private static boolean robotFailed = false;
     private static boolean robotDown = false;
+    /** Ticks to wait after the start key before pressing the real key (so the start key is released first). */
+    private static int realStartDelay = 0;
 
     private static boolean holding = false;
     private static boolean openGui = false;
@@ -95,6 +97,7 @@ public class KeyHolderClient implements ClientModInitializer {
                 boolean suspend = !mc.isWindowActive()
                         || mc.screen instanceof KeyHolderScreen || mc.screen instanceof ChatScreen;
                 if (suspend) releaseReal();
+                else if (realStartDelay > 0) realStartDelay--;
                 else pressReal();
                 return;
             }
@@ -173,7 +176,7 @@ public class KeyHolderClient implements ClientModInitializer {
         holding = value;
         if (value) {
             if (useRealKey()) {
-                pressReal();
+                realStartDelay = 10;   // 0.5s: let go of the start key first
             } else {
                 nextRepeatMs = nowMs() + getDelayMs();
                 sendKey(mc, GLFW.GLFW_PRESS);
@@ -194,7 +197,7 @@ public class KeyHolderClient implements ClientModInitializer {
     // ---- real (OS-level) key via java.awt.Robot ----
 
     private static boolean useRealKey() {
-        return realKey && toAwtVk(holdKey) > 0 && getRobot() != null;
+        return realKey && (toAwtVk(holdKey) > 0 || toAwtMouseMask(holdKey) > 0) && getRobot() != null;
     }
 
     private static Robot getRobot() {
@@ -211,18 +214,44 @@ public class KeyHolderClient implements ClientModInitializer {
     private static void pressReal() {
         if (robotDown) return;
         Robot r = getRobot();
-        int vk = toAwtVk(holdKey);
-        if (r == null || vk <= 0) return;
-        r.keyPress(vk);
-        robotDown = true;
+        if (r == null) return;
+        try {
+            int vk = toAwtVk(holdKey);
+            int mask = toAwtMouseMask(holdKey);
+            if (vk > 0) r.keyPress(vk);
+            else if (mask > 0) r.mousePress(mask);
+            else return;
+            robotDown = true;
+        } catch (RuntimeException ignored) {}
     }
 
     private static void releaseReal() {
         if (!robotDown) return;
         Robot r = getRobot();
-        int vk = toAwtVk(holdKey);
-        if (r != null && vk > 0) r.keyRelease(vk);
+        if (r != null) {
+            try {
+                int vk = toAwtVk(holdKey);
+                int mask = toAwtMouseMask(holdKey);
+                if (vk > 0) r.keyRelease(vk);
+                else if (mask > 0) r.mouseRelease(mask);
+            } catch (RuntimeException ignored) {}
+        }
         robotDown = false;
+    }
+
+    /** GLFW mouse button -> AWT button mask (real OS click at the current cursor position), or -1. */
+    private static int toAwtMouseMask(InputConstants.Key key) {
+        if (key.getType() != InputConstants.Type.MOUSE) return -1;
+        int awtButton;
+        switch (key.getValue()) {
+            case GLFW.GLFW_MOUSE_BUTTON_LEFT:   awtButton = 1; break;
+            case GLFW.GLFW_MOUSE_BUTTON_MIDDLE: awtButton = 2; break;
+            case GLFW.GLFW_MOUSE_BUTTON_RIGHT:  awtButton = 3; break;
+            case GLFW.GLFW_MOUSE_BUTTON_4:      awtButton = 4; break;
+            case GLFW.GLFW_MOUSE_BUTTON_5:      awtButton = 5; break;
+            default: return -1;
+        }
+        return java.awt.event.InputEvent.getMaskForButton(awtButton);
     }
 
     /** GLFW key code -> java.awt.event.KeyEvent VK code, or -1 if unsupported. */
