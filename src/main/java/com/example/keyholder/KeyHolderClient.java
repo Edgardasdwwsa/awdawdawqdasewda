@@ -62,8 +62,9 @@ public class KeyHolderClient implements ClientModInitializer {
     private static int realStartDelay = 0;
 
     private static boolean holding = false;
-    /** How long the trade screen / inventory may stay open while holding before being closed (0 = never). */
-    private static int screenTimeMs = 500;
+    /** Max time the inventory / trade screen may stay open while holding before the mod closes it (0 = never). */
+    private static int inventoryTimeMs = 800;
+    private static int tradeTimeMs = 0;
     private static Screen timedScreen = null;
     private static long timedSince = 0;
     private static boolean openGui = false;
@@ -99,15 +100,15 @@ public class KeyHolderClient implements ClientModInitializer {
             if (!holding) return;
             if (mc.player == null) { setHolding(mc, false); return; }
 
-            // The villager trade screen and the player inventory both get the SAME open time, so the
-            // cycle has an even rhythm. (Windows' own key repeat may close a screen a bit earlier.)
-            // 0 = never auto-close.
+            // Optional auto-close timers. Inventory: fallback if it gets stuck open (default 800 ms).
+            // Trade screen: OFF by default (0) because closing it early cuts the trades short.
             if (mc.screen instanceof InventoryScreen || mc.screen instanceof MerchantScreen) {
+                int limit = (mc.screen instanceof MerchantScreen) ? tradeTimeMs : inventoryTimeMs;
                 long now = nowMs();
                 if (mc.screen != timedScreen) {
                     timedScreen = mc.screen;
                     timedSince = now;
-                } else if (screenTimeMs > 0 && now - timedSince >= screenTimeMs) {
+                } else if (limit > 0 && now - timedSince >= limit) {
                     timedScreen = null;
                     mc.player.closeContainer();
                     return;
@@ -177,14 +178,24 @@ public class KeyHolderClient implements ClientModInitializer {
                             ctx.getSource().sendFeedback(Component.literal("Key Holder: custom repeat delay " + customDelayMs + "ms"));
                             return 1;
                         })))
-                .then(ClientCommandManager.literal("screentime")
+                .then(ClientCommandManager.literal("inventorytime")
                     .then(ClientCommandManager.argument("ms", IntegerArgumentType.integer(0, 5000))
                         .executes(ctx -> {
-                            screenTimeMs = IntegerArgumentType.getInteger(ctx, "ms");
+                            inventoryTimeMs = IntegerArgumentType.getInteger(ctx, "ms");
                             saveConfig();
-                            ctx.getSource().sendFeedback(Component.literal(screenTimeMs == 0
-                                ? "Key Holder: trade screen / inventory are never auto-closed"
-                                : "Key Holder: trade screen and inventory stay open up to " + screenTimeMs + " ms"));
+                            ctx.getSource().sendFeedback(Component.literal(inventoryTimeMs == 0
+                                ? "Key Holder: inventory is never auto-closed"
+                                : "Key Holder: inventory auto-closes after " + inventoryTimeMs + " ms"));
+                            return 1;
+                        })))
+                .then(ClientCommandManager.literal("tradetime")
+                    .then(ClientCommandManager.argument("ms", IntegerArgumentType.integer(0, 5000))
+                        .executes(ctx -> {
+                            tradeTimeMs = IntegerArgumentType.getInteger(ctx, "ms");
+                            saveConfig();
+                            ctx.getSource().sendFeedback(Component.literal(tradeTimeMs == 0
+                                ? "Key Holder: trade screen is never auto-closed"
+                                : "Key Holder: trade screen auto-closes after " + tradeTimeMs + " ms"));
                             return 1;
                         })))
                 .then(ClientCommandManager.literal("gui").executes(ctx -> {
@@ -404,7 +415,8 @@ public class KeyHolderClient implements ClientModInitializer {
             if (name != null) holdKey = InputConstants.getKey(name);
             useSystem = Boolean.parseBoolean(props.getProperty("useSystem", "true"));
             realKey = Boolean.parseBoolean(props.getProperty("realKey", "true"));
-            screenTimeMs = Integer.parseInt(props.getProperty("screenTimeMs", "500"));
+            inventoryTimeMs = Integer.parseInt(props.getProperty("inventoryTimeMs", "800"));
+            tradeTimeMs = Integer.parseInt(props.getProperty("tradeTimeMs", "0"));
             customDelayMs = Integer.parseInt(props.getProperty("delayMs", "500"));
             customRate = Integer.parseInt(props.getProperty("rate", "3"));
         } catch (IOException | IllegalArgumentException ignored) {}
@@ -416,7 +428,8 @@ public class KeyHolderClient implements ClientModInitializer {
             props.setProperty("holdKey", holdKey.getName());
             props.setProperty("useSystem", Boolean.toString(useSystem));
             props.setProperty("realKey", Boolean.toString(realKey));
-            props.setProperty("screenTimeMs", Integer.toString(screenTimeMs));
+            props.setProperty("inventoryTimeMs", Integer.toString(inventoryTimeMs));
+            props.setProperty("tradeTimeMs", Integer.toString(tradeTimeMs));
             props.setProperty("delayMs", Integer.toString(customDelayMs));
             props.setProperty("rate", Integer.toString(customRate));
             props.store(w, "Key Holder");
