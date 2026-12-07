@@ -13,6 +13,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -91,6 +92,13 @@ public class KeyHolderClient implements ClientModInitializer {
 
             if (!holding) return;
             if (mc.player == null) { setHolding(mc, false); return; }
+
+            // Tab is also "Open Inventory": sometimes that wins over "Use Item" and the player's own
+            // inventory opens instead of the villager. Close it right away so the villager gets used.
+            if (mc.screen instanceof InventoryScreen) {
+                mc.setScreen(null);
+                return;
+            }
 
             // Real OS-level key: Windows itself does the press, delay and auto-repeat.
             if (useRealKey()) {
