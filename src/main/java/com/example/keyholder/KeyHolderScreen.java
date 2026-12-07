@@ -80,7 +80,7 @@ public class KeyHolderScreen extends Screen {
 
         boolean sys = KeyHolderClient.isUseSystem();
         sourceButton.setMessage(Component.literal(real_text(sys)));
-        boolean real = KeyHolderClient.isRealKey() && KeyHolderClient.getHoldKey().getType() == InputConstants.Type.KEYSYM;
+        boolean real = KeyHolderClient.isRealKey() && KeyHolderClient.isRealKeyWorking();
         sourceButton.active = !real;
         delayButton.active = !sys && !real;
         rateButton.active = !sys && !real;
