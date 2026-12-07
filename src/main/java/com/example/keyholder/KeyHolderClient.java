@@ -13,7 +13,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -60,6 +62,10 @@ public class KeyHolderClient implements ClientModInitializer {
     private static int realStartDelay = 0;
 
     private static boolean holding = false;
+    /** How long the trade screen / inventory may stay open while holding before being closed (0 = never). */
+    private static int screenTimeMs = 500;
+    private static Screen timedScreen = null;
+    private static long timedSince = 0;
     private static boolean openGui = false;
     private static long nextRepeatMs = 0;
 
@@ -93,11 +99,21 @@ public class KeyHolderClient implements ClientModInitializer {
             if (!holding) return;
             if (mc.player == null) { setHolding(mc, false); return; }
 
-            // Tab is also "Open Inventory": sometimes that wins over "Use Item" and the player's own
-            // inventory opens instead of the villager. Close it right away so the villager gets used.
-            if (mc.screen instanceof InventoryScreen) {
-                mc.setScreen(null);
-                return;
+            // The villager trade screen and the player inventory both get the SAME open time, so the
+            // cycle has an even rhythm. (Windows' own key repeat may close a screen a bit earlier.)
+            // 0 = never auto-close.
+            if (mc.screen instanceof InventoryScreen || mc.screen instanceof MerchantScreen) {
+                long now = nowMs();
+                if (mc.screen != timedScreen) {
+                    timedScreen = mc.screen;
+                    timedSince = now;
+                } else if (screenTimeMs > 0 && now - timedSince >= screenTimeMs) {
+                    timedScreen = null;
+                    mc.player.closeContainer();
+                    return;
+                }
+            } else {
+                timedScreen = null;
             }
 
             // Real OS-level key: Windows itself does the press, delay and auto-repeat.
@@ -159,6 +175,16 @@ public class KeyHolderClient implements ClientModInitializer {
                             useSystem = false;
                             saveConfig();
                             ctx.getSource().sendFeedback(Component.literal("Key Holder: custom repeat delay " + customDelayMs + "ms"));
+                            return 1;
+                        })))
+                .then(ClientCommandManager.literal("screentime")
+                    .then(ClientCommandManager.argument("ms", IntegerArgumentType.integer(0, 5000))
+                        .executes(ctx -> {
+                            screenTimeMs = IntegerArgumentType.getInteger(ctx, "ms");
+                            saveConfig();
+                            ctx.getSource().sendFeedback(Component.literal(screenTimeMs == 0
+                                ? "Key Holder: trade screen / inventory are never auto-closed"
+                                : "Key Holder: trade screen and inventory stay open up to " + screenTimeMs + " ms"));
                             return 1;
                         })))
                 .then(ClientCommandManager.literal("gui").executes(ctx -> {
@@ -378,6 +404,7 @@ public class KeyHolderClient implements ClientModInitializer {
             if (name != null) holdKey = InputConstants.getKey(name);
             useSystem = Boolean.parseBoolean(props.getProperty("useSystem", "true"));
             realKey = Boolean.parseBoolean(props.getProperty("realKey", "true"));
+            screenTimeMs = Integer.parseInt(props.getProperty("screenTimeMs", "500"));
             customDelayMs = Integer.parseInt(props.getProperty("delayMs", "500"));
             customRate = Integer.parseInt(props.getProperty("rate", "3"));
         } catch (IOException | IllegalArgumentException ignored) {}
@@ -389,6 +416,7 @@ public class KeyHolderClient implements ClientModInitializer {
             props.setProperty("holdKey", holdKey.getName());
             props.setProperty("useSystem", Boolean.toString(useSystem));
             props.setProperty("realKey", Boolean.toString(realKey));
+            props.setProperty("screenTimeMs", Integer.toString(screenTimeMs));
             props.setProperty("delayMs", Integer.toString(customDelayMs));
             props.setProperty("rate", Integer.toString(customRate));
             props.store(w, "Key Holder");
