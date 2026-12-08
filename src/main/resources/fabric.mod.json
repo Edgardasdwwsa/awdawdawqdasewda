@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "keyholder",
+  "version": "1.0.1",
+  "name": "Key Holder",
+  "description": "Holds Tab like a real keyboard (press, repeat delay, repeat rate). Toggle with ].",
+  "license": "MIT",
+  "environment": "client",
+  "mixins": ["keyholder.mixins.json"],
+  "entrypoints": {
+    "client": ["com.example.keyholder.KeyHolderClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "fabric-api": "*",
+    "minecraft": "1.21.11",
+    "java": ">=21"
+  }
+}
